@@ -1,0 +1,221 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                String   @id @default(cuid())
+  email             String   @unique
+  password          String
+  firstName         String?
+  lastName          String?
+  company           String?
+  role              UserRole @default(USER)
+  subscriptionTier  SubscriptionTier @default(FREE)
+  subscriptionId    String?
+  customerId        String?   // Stripe customer ID
+  isActive          Boolean  @default(true)
+  emailVerified     Boolean  @default(false)
+  emailVerifiedAt   DateTime?
+  lastLoginAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  // Relations
+  brandVoices       BrandVoice[]
+  contentGenerations ContentGeneration[]
+  templates         Template[]
+  usageStats        UsageStats[]
+  refreshTokens     RefreshToken[]
+  
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@map("refresh_tokens")
+}
+
+model BrandVoice {
+  id          String @id @default(cuid())
+  userId      String
+  name        String
+  description String?
+  tone        String // casual, professional, friendly, authoritative, etc.
+  style       String // concise, detailed, creative, technical, etc.
+  targetAudience String?
+  keywords    String[] // Array of brand keywords
+  guidelines  String? // Additional brand guidelines
+  isDefault   Boolean @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contentGenerations ContentGeneration[]
+  
+  @@map("brand_voices")
+}
+
+model ContentGeneration {
+  id            String      @id @default(cuid())
+  userId        String
+  brandVoiceId  String?
+  templateId    String?
+  contentType   ContentType
+  prompt        String
+  generatedContent String
+  aiProvider    AIProvider
+  model         String      // gpt-4, gpt-3.5-turbo, claude-3, etc.
+  tokensUsed    Int
+  status        GenerationStatus @default(COMPLETED)
+  metadata      Json?       // Additional metadata like word count, readability score, etc.
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  // Relations
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brandVoice BrandVoice? @relation(fields: [brandVoiceId], references: [id], onDelete: SetNull)
+  template   Template?   @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  
+  @@map("content_generations")
+}
+
+model Template {
+  id          String      @id @default(cuid())
+  userId      String?
+  name        String
+  description String?
+  contentType ContentType
+  prompt      String      // Template prompt with placeholders
+  placeholders Json       // Array of placeholder definitions
+  category    String?
+  isPublic    Boolean     @default(false)
+  isSystem    Boolean     @default(false) // System templates vs user templates
+  usageCount  Int         @default(0)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  // Relations
+  user       User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  contentGenerations ContentGeneration[]
+  
+  @@map("templates")
+}
+
+model UsageStats {
+  id                    String   @id @default(cuid())
+  userId                String
+  month                 Int      // 1-12
+  year                  Int
+  contentGenerations    Int      @default(0)
+  tokensUsed            Int      @default(0)
+  apiCalls              Int      @default(0)
+  storageUsed           BigInt   @default(0) // in bytes
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, month, year])
+  @@map("usage_stats")
+}
+
+model Subscription {
+  id                String           @id @default(cuid())
+  userId            String           @unique
+  stripeSubscriptionId String?       @unique
+  tier              SubscriptionTier
+  status            SubscriptionStatus
+  currentPeriodStart DateTime
+  currentPeriodEnd   DateTime
+  cancelAtPeriodEnd  Boolean         @default(false)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  
+  @@map("subscriptions")
+}
+
+model Payment {
+  id              String        @id @default(cuid())
+  userId          String
+  stripePaymentId String        @unique
+  amount          Int           // in cents
+  currency        String        @default("usd")
+  status          PaymentStatus
+  description     String?
+  createdAt       DateTime      @default(now())
+  
+  @@map("payments")
+}
+
+// Enums
+enum UserRole {
+  USER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum SubscriptionTier {
+  FREE
+  STARTER
+  PROFESSIONAL
+  ENTERPRISE // Agency plan in business logic
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELED
+  PAST_DUE
+  UNPAID
+  INCOMPLETE
+}
+
+enum ContentType {
+  BLOG_POST
+  SOCIAL_MEDIA_POST
+  EMAIL_SUBJECT
+  EMAIL_BODY
+  PRODUCT_DESCRIPTION
+  AD_COPY
+  PRESS_RELEASE
+  LANDING_PAGE_COPY
+  VIDEO_SCRIPT
+  PODCAST_DESCRIPTION
+  CUSTOM
+}
+
+enum AIProvider {
+  OPENAI
+  ANTHROPIC
+}
+
+enum GenerationStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELED
+  REFUNDED
+}
